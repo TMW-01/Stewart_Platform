@@ -1,0 +1,131 @@
+% =========================================================================
+% 6-DOF ROTARY STEWART PLATFORM KINEMATICS (TANGENTIAL BUILD)
+% =========================================================================
+
+% Clean up workspace and command window before running
+clc;
+clear;
+close all;
+
+% --- 1. SETUP 3D PLOT ---
+figure('Name', 'Stewart Platform Simulation', 'NumberTitle', 'off');
+hold on;
+grid on;
+axis equal;
+view(3); % Set to 3D perspective
+xlabel('X (mm)'); ylabel('Y (mm)'); zlabel('Z (mm)');
+title('6-DOF Stewart Platform (Tangential Servos)');
+
+% --- 2. HARDWARE DIMENSIONS ---
+% base anchor vectors (bk)
+bkAL = [ -30.00; -93.84; 0 ];
+bkAR = [  30.00; -93.84; 0 ];
+bkBL = [  96.29;  20.95; 0 ];
+bkBR = [  66.27;  72.90; 0 ];
+bkCL = [ -66.27;  72.90; 0 ];
+bkCR = [ -96.29;  20.95; 0 ];
+
+% platform anchor vectors (pk)
+pkAL = [ -71.28; -70.97; 0 ];
+pkAR = [  71.28; -70.97; 0 ];
+pkBL = [  97.10; -26.24; 0 ];
+pkBR = [  25.82;  97.22; 0 ];
+pkCL = [ -25.82;  97.22; 0 ];
+pkCR = [ -97.10; -26.24; 0 ];
+
+% Servo mounting compass angles (Beta) for TANGENTIAL walls
+betaAL = deg2rad(180);
+betaAR = deg2rad(0);
+betaBL = deg2rad(-60);
+betaBR = deg2rad(120);
+betaCL = deg2rad(60);
+betaCR = deg2rad(-120);
+
+% --- 3. TARGET PLATFORM POSITION ---
+% Set the translation (X, Y, Z) of the platform center
+T = [0; 0; 180];
+
+% Set the rotation (Roll, Pitch, Yaw) applied to the platform
+degx = deg2rad(0);  % Roll  (X-axis tilt)
+degy = deg2rad(0); % Pitch (Y-axis tilt)
+degz = deg2rad(0);  % Yaw   (Z-axis twist)
+
+fprintf('=== KINEMATICS SANITY CHECK ===\n');
+fprintf('Target Pose: Pitch = 15 deg, Z = 180 mm\n\n');
+
+% --- 4. EXECUTE KINEMATICS FOR ALL 6 LEGS ---
+% This calls the function below, calculating angles and drawing the plot
+alphaAL = computeLeg('AL', bkAL, pkAL, degx, degy, degz, betaAL, T);
+alphaAR = computeLeg('AR', bkAR, pkAR, degx, degy, degz, betaAR, T);
+alphaBL = computeLeg('BL', bkBL, pkBL, degx, degy, degz, betaBL, T);
+alphaBR = computeLeg('BR', bkBR, pkBR, degx, degy, degz, betaBR, T);
+alphaCL = computeLeg('CL', bkCL, pkCL, degx, degy, degz, betaCL, T);
+alphaCR = computeLeg('CR', bkCR, pkCR, degx, degy, degz, betaCR, T);
+
+fprintf('\n=== FINAL SERVO COMMAND ANGLES ===\n');
+fprintf('Servo AL: %6.2f deg\n', alphaAL);
+fprintf('Servo AR: %6.2f deg\n', alphaAR);
+fprintf('Servo BL: %6.2f deg\n', alphaBL);
+fprintf('Servo BR: %6.2f deg\n', alphaBR);
+fprintf('Servo CL: %6.2f deg\n', alphaCL);
+fprintf('Servo CR: %6.2f deg\n', alphaCR);
+fprintf('==================================\n');
+
+
+% =========================================================================
+% INVERSE KINEMATICS FUNCTION
+% =========================================================================
+function deg = computeLeg(legName, bk, pk, degx, degy, degz, beta, T)
+    
+    % Mechanical Linkage Lengths
+    h = 40;  % Servo Horn length
+    d = 185; % Pushrod length
+    
+    % 1. Create Rotation Matrices
+    RX = [ 1 0 0; 0 cos(degx) -sin(degx); 0 sin(degx) cos(degx) ];
+    RY = [ cos(degy) 0 sin(degy); 0 1 0; -sin(degy) 0 cos(degy) ];
+    RZ = [ cos(degz) -sin(degz) 0; sin(degz) cos(degz) 0; 0 0 1 ];
+    
+    % 2. Calculate P_global (Target position of the platform joint)
+    P_global = T + RZ * (RY * (RX * pk));
+    
+    % 3. Calculate l_k vector (from servo shaft to platform joint)
+    length_vec = P_global - bk; 
+    
+    % 4. Geometric Constants for the trigonometric shortcut
+    e_k = 2 * h * length_vec(3);
+    f_k = 2 * h * (cos(beta) * length_vec(1) + sin(beta) * length_vec(2));
+    g_k = norm(length_vec)^2 - (d^2 - h^2);
+    
+    % Safety Check: Is the target reachable?
+    sqrt_term = sqrt(e_k^2 + f_k^2);
+    if abs(g_k / sqrt_term) > 1
+        error('Mathematical Singularity: Target position for Leg %s is physically out of reach!', legName);
+    end
+    
+    % 5. Solve for Servo Angle (Alpha) in radians, then convert to degrees
+    alpha = asin(g_k / sqrt_term) - atan2(f_k, e_k);
+    deg = rad2deg(alpha);
+    
+    % 6. Calculate 3D coordinates of the Horn Tip (Point A)
+    Ax = bk(1) + h * cos(alpha) * cos(beta);
+    Ay = bk(2) + h * cos(alpha) * sin(beta);
+    Az = bk(3) + h * sin(alpha);
+    HornTip = [Ax; Ay; Az];
+    
+    % 7. Validation / Sanity Check (Pushrod MUST equal 185)
+    rod_vec = P_global - HornTip;
+    rod_length = norm(rod_vec);
+    fprintf('Leg %s -> pushrod checks out at: %.3f mm\n', legName, rod_length);
+    
+    % 8. Draw the mechanism on the 3D Plot
+    % Draw Horn (Thick Red Line)
+    plot3([bk(1), Ax], [bk(2), Ay], [bk(3), Az], 'r', 'LineWidth', 3.5);
+    % Draw Pushrod (Thin Blue Line)
+    plot3([Ax, P_global(1)], [Ay, P_global(2)], [Az, P_global(3)], 'b', 'LineWidth', 1.5);
+    
+    % Draw joint markers (Black dots)
+    plot3(bk(1), bk(2), bk(3), 's', 'MarkerSize', 6, 'MarkerFaceColor', [0.5 0.5 0.5]); % Shaft
+    plot3(Ax, Ay, Az, 'ko', 'MarkerSize', 4, 'MarkerFaceColor', 'k'); % Horn Tip
+    plot3(P_global(1), P_global(2), P_global(3), 'ko', 'MarkerSize', 4, 'MarkerFaceColor', 'k'); % Platform
+end

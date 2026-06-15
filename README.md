@@ -141,3 +141,6 @@ in [`platform_config.h`](Core/Inc/platform_config.h). The ball-on-plate plant is
 a double integrator, so derivative action is needed for damping; the shipped
 gains are a starting point for bench tuning. The desktop monitor's measured-vs-
 commanded plot is the intended tuning instrument.
+
+## MPU6050
+The MPU6050 driver is developed by [`Bulanov Konstantin`](https://github.com/leech001/MPU6050)
